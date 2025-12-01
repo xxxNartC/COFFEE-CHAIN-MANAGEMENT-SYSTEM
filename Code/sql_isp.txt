@@ -1,0 +1,299 @@
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
+
+CREATE TABLE public.AuditLog (
+  logid integer NOT NULL DEFAULT nextval('"AuditLog_logid_seq"'::regclass),
+  userid integer,
+  action character varying,
+  entity character varying,
+  entityid integer,
+  timestamp timestamp without time zone DEFAULT now(),
+  description text,
+  CONSTRAINT AuditLog_pkey PRIMARY KEY (logid),
+  CONSTRAINT AuditLog_userid_fkey FOREIGN KEY (userid) REFERENCES public.User(userid)
+);
+CREATE TABLE public.ImportReceipt (
+  receiptid integer NOT NULL DEFAULT nextval('"ImportReceipt_receiptid_seq"'::regclass),
+  purchaseorderid integer,
+  receiveddate timestamp without time zone DEFAULT now(),
+  invoicenumber character varying,
+  totalreceivedamount numeric DEFAULT 0,
+  status character varying DEFAULT 'Pending'::character varying,
+  note text,
+  createdby integer,
+  approvedby integer,
+  CONSTRAINT ImportReceipt_pkey PRIMARY KEY (receiptid),
+  CONSTRAINT ImportReceipt_purchaseorderid_fkey FOREIGN KEY (purchaseorderid) REFERENCES public.PurchaseOrder(purchaseorderid),
+  CONSTRAINT ImportReceipt_createdby_fkey FOREIGN KEY (createdby) REFERENCES public.User(userid),
+  CONSTRAINT ImportReceipt_approvedby_fkey FOREIGN KEY (approvedby) REFERENCES public.User(userid)
+);
+CREATE TABLE public.ImportReceiptDetail (
+  receiptid integer NOT NULL,
+  ingredientid integer NOT NULL,
+  batchcode character varying,
+  receivedquantity numeric NOT NULL,
+  unitprice numeric,
+  expirydate date,
+  note text,
+  CONSTRAINT ImportReceiptDetail_pkey PRIMARY KEY (receiptid, ingredientid),
+  CONSTRAINT ImportReceiptDetail_receiptid_fkey FOREIGN KEY (receiptid) REFERENCES public.ImportReceipt(receiptid),
+  CONSTRAINT ImportReceiptDetail_ingredientid_fkey FOREIGN KEY (ingredientid) REFERENCES public.Ingredient(ingredientid)
+);
+CREATE TABLE public.Ingredient (
+  ingredientid integer NOT NULL DEFAULT nextval('"Ingredient_ingredientid_seq"'::regclass),
+  ingredientname character varying NOT NULL,
+  description text,
+  currentstock numeric NOT NULL DEFAULT 0,
+  minstock numeric NOT NULL DEFAULT 0,
+  unitsettingid integer,
+  categoryid integer,
+  status character varying NOT NULL DEFAULT 'Inactive'::character varying,
+  CONSTRAINT Ingredient_pkey PRIMARY KEY (ingredientid),
+  CONSTRAINT Ingredient_unitsettingid_fkey FOREIGN KEY (unitsettingid) REFERENCES public.Setting(settingid),
+  CONSTRAINT Ingredient_categoryid_fkey FOREIGN KEY (categoryid) REFERENCES public.IngredientCategory(categoryid)
+);
+CREATE TABLE public.IngredientBatch (
+  batchid integer NOT NULL DEFAULT nextval('"IngredientBatch_batchid_seq"'::regclass),
+  ingredientid integer NOT NULL,
+  batchcode character varying,
+  receiveddate timestamp without time zone DEFAULT now(),
+  expirydate date,
+  quantity numeric NOT NULL,
+  remainingquantity numeric NOT NULL,
+  unitsettingid integer,
+  purchaseorderid integer,
+  receiptid integer,
+  note text,
+  CONSTRAINT IngredientBatch_pkey PRIMARY KEY (batchid),
+  CONSTRAINT IngredientBatch_ingredientid_fkey FOREIGN KEY (ingredientid) REFERENCES public.Ingredient(ingredientid),
+  CONSTRAINT IngredientBatch_purchaseorderid_fkey FOREIGN KEY (purchaseorderid) REFERENCES public.PurchaseOrder(purchaseorderid),
+  CONSTRAINT IngredientBatch_receiptid_fkey FOREIGN KEY (receiptid) REFERENCES public.ImportReceipt(receiptid),
+  CONSTRAINT IngredientBatch_unitsettingid_fkey FOREIGN KEY (unitsettingid) REFERENCES public.Setting(settingid)
+);
+CREATE TABLE public.IngredientCategory (
+  categoryid integer NOT NULL DEFAULT nextval('"IngredientCategory_categoryid_seq"'::regclass),
+  categoryname character varying NOT NULL,
+  description text,
+  hasexpiry boolean DEFAULT false,
+  status character varying DEFAULT 'Active'::character varying,
+  CONSTRAINT IngredientCategory_pkey PRIMARY KEY (categoryid)
+);
+CREATE TABLE public.InventoryTransaction (
+  transactionid integer NOT NULL DEFAULT nextval('"InventoryTransaction_transactionid_seq"'::regclass),
+  ingredientid integer NOT NULL,
+  quantity numeric NOT NULL,
+  transactiontype character varying CHECK (transactiontype::text = ANY (ARRAY['IN'::character varying, 'OUT'::character varying, 'ADJUST'::character varying]::text[])),
+  referencetype character varying,
+  referenceid integer,
+  createdat timestamp without time zone DEFAULT now(),
+  createdby integer,
+  note text,
+  CONSTRAINT InventoryTransaction_pkey PRIMARY KEY (transactionid),
+  CONSTRAINT InventoryTransaction_ingredientid_fkey FOREIGN KEY (ingredientid) REFERENCES public.Ingredient(ingredientid),
+  CONSTRAINT InventoryTransaction_createdby_fkey FOREIGN KEY (createdby) REFERENCES public.User(userid)
+);
+CREATE TABLE public.Issue (
+  issueid integer NOT NULL DEFAULT nextval('"Issue_issueid_seq"'::regclass),
+  issuetitle character varying NOT NULL,
+  issuedescription text,
+  issuedate timestamp without time zone DEFAULT now(),
+  status character varying DEFAULT 'Open'::character varying,
+  purchaseorderid integer,
+  resolvedby integer,
+  priority character varying DEFAULT 'Medium'::character varying,
+  orderid integer,
+  createdby integer,
+  confirmedby integer,
+  confirmeddate timestamp without time zone,
+  confirmationnote text,
+  resolveddate timestamp without time zone,
+  resolutionnote text,
+  rejectreason text,
+  CONSTRAINT Issue_pkey PRIMARY KEY (issueid),
+  CONSTRAINT Issue_purchaseorderid_fkey FOREIGN KEY (purchaseorderid) REFERENCES public.PurchaseOrder(purchaseorderid),
+  CONSTRAINT Issue_resolvedby_fkey FOREIGN KEY (resolvedby) REFERENCES public.User(userid),
+  CONSTRAINT fk_issue_order FOREIGN KEY (orderid) REFERENCES public.Orders(orderid),
+  CONSTRAINT fk_issue_user_created FOREIGN KEY (createdby) REFERENCES public.User(userid),
+  CONSTRAINT fk_issue_user_confirmed FOREIGN KEY (confirmedby) REFERENCES public.User(userid)
+);
+CREATE TABLE public.Module (
+  moduleid integer NOT NULL DEFAULT nextval('"Module_moduleid_seq"'::regclass),
+  modulename character varying NOT NULL UNIQUE,
+  description text,
+  icon character varying,
+  status character varying DEFAULT 'Active'::character varying,
+  CONSTRAINT Module_pkey PRIMARY KEY (moduleid)
+);
+CREATE TABLE public.OTP (
+  otpid integer NOT NULL DEFAULT nextval('"OTP_otpid_seq"'::regclass),
+  userid integer NOT NULL,
+  otpcode character varying NOT NULL,
+  createdat timestamp without time zone NOT NULL DEFAULT now(),
+  expiresat timestamp without time zone NOT NULL,
+  isused boolean NOT NULL DEFAULT false,
+  usedat timestamp without time zone,
+  CONSTRAINT OTP_pkey PRIMARY KEY (otpid),
+  CONSTRAINT OTP_userid_fkey FOREIGN KEY (userid) REFERENCES public.User(userid)
+);
+CREATE TABLE public.OrderDetail (
+  orderid integer NOT NULL,
+  productid integer NOT NULL,
+  quantity integer NOT NULL,
+  subtotal numeric NOT NULL,
+  CONSTRAINT OrderDetail_pkey PRIMARY KEY (orderid, productid),
+  CONSTRAINT OrderDetail_orderid_fkey FOREIGN KEY (orderid) REFERENCES public.Orders(orderid),
+  CONSTRAINT OrderDetail_productid_fkey FOREIGN KEY (productid) REFERENCES public.Product(productid)
+);
+CREATE TABLE public.Orders (
+  orderid integer GENERATED ALWAYS AS IDENTITY NOT NULL,
+  orderdate timestamp without time zone DEFAULT now(),
+  totalamount numeric NOT NULL,
+  status character varying DEFAULT 'Pending'::character varying,
+  userid integer,
+  shopid integer,
+  externalorderid character varying UNIQUE,
+  source character varying DEFAULT 'MANUAL'::character varying,
+  CONSTRAINT Orders_pkey PRIMARY KEY (orderid),
+  CONSTRAINT Orders_userid_fkey FOREIGN KEY (userid) REFERENCES public.User(userid)
+);
+CREATE TABLE public.Permission (
+  permissionid integer NOT NULL DEFAULT nextval('"Permission_permissionid_seq"'::regclass),
+  permissionname character varying NOT NULL UNIQUE,
+  description text,
+  permissionpath character varying,
+  status character varying DEFAULT 'Active'::character varying,
+  moduleid integer,
+  CONSTRAINT Permission_pkey PRIMARY KEY (permissionid),
+  CONSTRAINT Permission_moduleid_fkey FOREIGN KEY (moduleid) REFERENCES public.Module(moduleid)
+);
+CREATE TABLE public.Product (
+  productid integer NOT NULL DEFAULT nextval('"Product_productid_seq"'::regclass),
+  productname character varying NOT NULL,
+  sku character varying UNIQUE,
+  price numeric NOT NULL,
+  description text,
+  status boolean,
+  CONSTRAINT Product_pkey PRIMARY KEY (productid)
+);
+CREATE TABLE public.ProductIngredient (
+  productid integer NOT NULL,
+  ingredientid integer NOT NULL,
+  requiredquantity numeric NOT NULL,
+  CONSTRAINT ProductIngredient_pkey PRIMARY KEY (productid, ingredientid),
+  CONSTRAINT ProductIngredient_ingredientid_fkey FOREIGN KEY (ingredientid) REFERENCES public.Ingredient(ingredientid),
+  CONSTRAINT ProductIngredient_productid_fkey FOREIGN KEY (productid) REFERENCES public.Product(productid)
+);
+CREATE TABLE public.PurchaseOrder (
+  purchaseorderid integer NOT NULL DEFAULT nextval('"PurchaseOrder_purchaseorderid_seq"'::regclass),
+  orderdate timestamp without time zone DEFAULT now(),
+  expecteddeliverydate date,
+  totalamount numeric,
+  status character varying DEFAULT 'Pending'::character varying,
+  receivedstatus character varying DEFAULT 'Not Received'::character varying,
+  supplierid integer,
+  createdby integer,
+  approvedby integer,
+  rejectreason text,
+  approvaldate timestamp without time zone,
+  CONSTRAINT PurchaseOrder_pkey PRIMARY KEY (purchaseorderid),
+  CONSTRAINT PurchaseOrder_supplierid_fkey FOREIGN KEY (supplierid) REFERENCES public.Supplier(supplierid),
+  CONSTRAINT PurchaseOrder_createdby_fkey FOREIGN KEY (createdby) REFERENCES public.User(userid),
+  CONSTRAINT PurchaseOrder_approvedby_fkey FOREIGN KEY (approvedby) REFERENCES public.User(userid)
+);
+CREATE TABLE public.PurchaseOrderDetail (
+  purchaseorderid integer NOT NULL,
+  ingredientid integer NOT NULL,
+  quantity numeric NOT NULL,
+  priceperunit numeric NOT NULL,
+  CONSTRAINT PurchaseOrderDetail_pkey PRIMARY KEY (purchaseorderid, ingredientid),
+  CONSTRAINT PurchaseOrderDetail_purchaseorderid_fkey FOREIGN KEY (purchaseorderid) REFERENCES public.PurchaseOrder(purchaseorderid),
+  CONSTRAINT PurchaseOrderDetail_ingredientid_fkey FOREIGN KEY (ingredientid) REFERENCES public.Ingredient(ingredientid)
+);
+CREATE TABLE public.RolePermission (
+  rolepermissionid integer NOT NULL DEFAULT nextval('"RolePermission_rolepermissionid_seq"'::regclass),
+  rolesettingid integer NOT NULL,
+  permissionid integer NOT NULL,
+  canview boolean DEFAULT false,
+  canadd boolean DEFAULT false,
+  canedit boolean DEFAULT false,
+  candelete boolean DEFAULT false,
+  CONSTRAINT RolePermission_pkey PRIMARY KEY (rolepermissionid),
+  CONSTRAINT RolePermission_rolesettingid_fkey FOREIGN KEY (rolesettingid) REFERENCES public.Setting(settingid),
+  CONSTRAINT RolePermission_permissionid_fkey FOREIGN KEY (permissionid) REFERENCES public.Permission(permissionid)
+);
+CREATE TABLE public.Setting (
+  settingid integer NOT NULL DEFAULT nextval('"Setting_settingid_seq"'::regclass),
+  settingtype character varying NOT NULL,
+  settingvalue character varying NOT NULL,
+  description character varying,
+  status character varying NOT NULL DEFAULT 'Active'::character varying,
+  CONSTRAINT Setting_pkey PRIMARY KEY (settingid)
+);
+CREATE TABLE public.Shop (
+  shopid integer NOT NULL DEFAULT nextval('"Shop_shopid_seq"'::regclass),
+  shopname character varying NOT NULL,
+  address text,
+  apiendpoint character varying,
+  apikey character varying,
+  status character varying NOT NULL DEFAULT 'Active'::character varying,
+  description text,
+  pos_auth_url character varying,
+  pos_api_url character varying,
+  pos_client_id character varying,
+  pos_client_secret character varying,
+  pos_token text,
+  pos_token_expires_at timestamp without time zone,
+  CONSTRAINT Shop_pkey PRIMARY KEY (shopid)
+);
+CREATE TABLE public.Supplier (
+  supplierid integer NOT NULL DEFAULT nextval('"Supplier_supplierid_seq"'::regclass),
+  suppliername character varying NOT NULL,
+  contactemail character varying,
+  phone character varying,
+  address text,
+  status character varying DEFAULT 'Active'::character varying,
+  CONSTRAINT Supplier_pkey PRIMARY KEY (supplierid)
+);
+CREATE TABLE public.SupplierProduct (
+  supplierid integer NOT NULL,
+  productid integer NOT NULL,
+  supplyprice numeric,
+  CONSTRAINT SupplierProduct_pkey PRIMARY KEY (supplierid, productid),
+  CONSTRAINT SupplierProduct_supplierid_fkey FOREIGN KEY (supplierid) REFERENCES public.Supplier(supplierid),
+  CONSTRAINT SupplierProduct_productid_fkey FOREIGN KEY (productid) REFERENCES public.Product(productid)
+);
+CREATE TABLE public.User (
+  userid integer NOT NULL DEFAULT nextval('"User_userid_seq"'::regclass),
+  username character varying NOT NULL,
+  email character varying NOT NULL UNIQUE,
+  passwordhash character varying NOT NULL,
+  fullname character varying,
+  phonenumber character varying,
+  address text,
+  status character varying NOT NULL DEFAULT 'Active'::character varying,
+  rolesettingid integer,
+  shopid integer,
+  created_at timestamp without time zone DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT User_pkey PRIMARY KEY (userid),
+  CONSTRAINT User_rolesettingid_fkey FOREIGN KEY (rolesettingid) REFERENCES public.Setting(settingid),
+  CONSTRAINT fk_user_shop FOREIGN KEY (shopid) REFERENCES public.Shop(shopid)
+);
+CREATE TABLE public.UserPermission (
+  userid integer NOT NULL,
+  permissionid integer NOT NULL,
+  canview boolean DEFAULT true,
+  canadd boolean DEFAULT false,
+  canedit boolean DEFAULT false,
+  candelete boolean DEFAULT false,
+  CONSTRAINT UserPermission_pkey PRIMARY KEY (userid, permissionid),
+  CONSTRAINT UserPermission_userid_fkey FOREIGN KEY (userid) REFERENCES public.User(userid)
+);
+CREATE TABLE public.UserShop (
+  UserID integer NOT NULL,
+  ShopID integer NOT NULL,
+  IsPrimary boolean DEFAULT false,
+  AssignedAt timestamp without time zone DEFAULT now(),
+  CONSTRAINT UserShop_pkey PRIMARY KEY (UserID, ShopID),
+  CONSTRAINT UserShop_UserID_fkey FOREIGN KEY (UserID) REFERENCES public.User(userid)
+);
